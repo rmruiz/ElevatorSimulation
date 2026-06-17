@@ -1,10 +1,20 @@
-from enum import IntEnum
+from enum import Enum, auto
 import random
+import logging
 
-class Direction(IntEnum):
-    UP = 1
-    IDLE = 2
-    DOWN = 3
+logger = logging.getLogger(__name__)
+
+class Direction(Enum):
+    UP = auto()
+    IDLE = auto()
+    DOWN = auto()
+
+class ElevatorState(Enum):
+    IDLE = auto()          # Detenido, sin paradas pendientes, esperando
+    MOVING = auto()        # En tránsito entre pisos
+    DOORS_OPENING = auto() # Proceso de abrir puertas
+    DOORS_OPEN = auto()    # Puertas abiertas (proceso de subir/bajar gente)
+    DOORS_CLOSING = auto() # Proceso de cerrar puertas
 
 class Elevator:
     def __init__(self, elevator_id: str, total_floors: int, capacity: int):
@@ -14,6 +24,8 @@ class Elevator:
         self.floor_stops: set = set()
         self.passengers_inside_set: set = set()
         self.max_capacity = capacity
+
+        self.state: ElevatorState = ElevatorState.IDLE
 
     @staticmethod
     def id_to_index(elevator_id: str):
@@ -59,4 +71,31 @@ class Elevator:
     
     def passenger_goes_out(self, passenger_id: int):
         self.passengers_inside_set.discard(passenger_id)
+
+    def transition_to(self, new_state: ElevatorState):
+        valid_transitions = {
+            # De detenido puede empezar a moverse, o abrir puertas si lo llaman en su mismo piso
+            ElevatorState.IDLE: [ElevatorState.MOVING, ElevatorState.DOORS_OPENING],
+            
+            # Si se mueve, su única salida lógica es empezar a abrir puertas al llegar, o quedar IDLE si por error se cancela todo
+            ElevatorState.MOVING: [ElevatorState.DOORS_OPENING, ElevatorState.IDLE],
+            
+            # Si empieza a abrir, debe terminar de abrir
+            ElevatorState.DOORS_OPENING: [ElevatorState.DOORS_OPEN],
+            
+            # Con puertas abiertas, el siguiente paso es empezar a cerrarlas
+            ElevatorState.DOORS_OPEN: [ElevatorState.DOORS_CLOSING],
+            
+            # ¡AQUÍ ESTÁ LA MAGIA! Mientras cierra, puede: 
+            # 1. Terminar y moverse. 2. Quedarse IDLE. 3. ¡Reabrir porque alguien metió la mano! (Llamada tardía)
+            ElevatorState.DOORS_CLOSING: [ElevatorState.MOVING, ElevatorState.IDLE, ElevatorState.DOORS_OPENING]
+        }
+
+        if new_state not in valid_transitions[self.state]:
+            logger.error("ALERTA BUG FÍSICO: Ascensor %s intentó saltar de %s a %s", 
+                         self.id, self.state.name, new_state.name)
+            raise RuntimeError(f"Transición ilegal del ascensor {self.id}: {self.state.name} -> {new_state.name}")
+
+        logger.debug("Ascensor %s: %s -> %s", self.id, self.state.name, new_state.name)
+        self.state = new_state
 

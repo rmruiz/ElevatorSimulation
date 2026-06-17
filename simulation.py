@@ -4,11 +4,11 @@ from queue import PriorityQueue
 import logging
 
 # Configuración básica del logger
-logging.basicConfig(level=logging.WARNING, format='%(message)s')
+logging.basicConfig(level=logging.DEBUG, format='%(message)s')
 logger = logging.getLogger(__name__)
 
-from passenger import Passenger
-from elevator import Elevator, Direction
+from passenger import Passenger, PassengerState
+from elevator import Elevator, Direction, ElevatorState
 from event import Event, EventType
 from waitingqueue import WaitingQueues
 from exceptions import ElevatorOutOfBoundsError, HandlerNotDefinedError
@@ -16,7 +16,7 @@ from controller import ElevatorController  # <-- Importamos el Cerebro
 
 TOTAL_ELEVATORS = 4
 TOTAL_FLOORS = 12
-TOTAL_PASSENGERS = 700
+TOTAL_PASSENGERS = 3
 SECONDS_PER_FLOOR = 2
 SECONDS_TO_OPEN_DOOR = 2
 SECONDS_TO_CLOSE_DOOR = 4
@@ -34,6 +34,11 @@ class Simulation:
         
         # --- NUESTRO CONTROLADOR (El Cerebro) ---
         self.controller: ElevatorController = None
+
+        self.hallways: dict[tuple[int, int], list[int]] = {}
+        for i in range(TOTAL_ELEVATORS):
+            for j in range(1, TOTAL_FLOORS + 1):
+                self.hallways[(i, j)] = []
 
     def setup(self, total_elevators: int, total_floors: int, total_passengers: int):
         # Inicializamos el controlador pasándole los parámetros físicos
@@ -74,6 +79,8 @@ class Simulation:
         handler(event)
 
     def processes_arrival(self, event: Event):
+        self.passengers[event.passenger_id].transition_to(PassengerState.WAITING_ELEVATOR)
+
         self.trip_start_times[event.passenger_id] = event.timestamp
         destination_floor = self.passengers[event.passenger_id].destination_floor
         source_floor = self.passengers[event.passenger_id].source_floor
@@ -82,7 +89,15 @@ class Simulation:
         best_elevator_id = self.controller.select_nearest_elevator(source_floor)
 
         logger.debug("    agregamos a passenger id:%s, a cola [A:%s,P:%s]", event.passenger_id, best_elevator_id, source_floor)
-        self.waiting_passengers.enqueue_passenger(Elevator.id_to_index(best_elevator_id), source_floor, event.passenger_id)
+        #self.waiting_passengers.enqueue_passenger(Elevator.id_to_index(best_elevator_id), source_floor, event.passenger_id)
+        # --- REEMPLAZA enqueue_passenger POR ESTO ---
+        e_idx = Elevator.id_to_index(best_elevator_id)
+        
+        # 1. Aprieta el botón electrónico
+        self.waiting_passengers.press_button(e_idx, source_floor)
+        
+        # 2. El cuerpo físico se para en el pasillo a esperar
+        self.hallways[(e_idx, source_floor)].append(event.passenger_id)
 
         event_description = f"Pasajero id:{event.passenger_id}, llama a ascensor {best_elevator_id} desde piso {source_floor}, va al piso {destination_floor}"
         next_timestamp = event.timestamp + timedelta(seconds=1)
@@ -91,9 +106,11 @@ class Simulation:
         self.events_queue.put((next_timestamp, next_event))
 
     def processes_elevator_call(self, event: Event):
-        cola_vacia = self.waiting_passengers.is_empty(Elevator.id_to_index(event.elevator_id), event.floor)
-        if cola_vacia:
-            logger.debug("   [IGNORADO] Llamada fantasma. Ya no hay nadie esperando en piso %s", event.floor)
+        
+        # --- NUEVA VALIDACIÓN ---
+        boton_apretado = self.waiting_passengers.is_pressed(Elevator.id_to_index(event.elevator_id), event.floor)
+        if not boton_apretado:
+            logger.debug("   [IGNORADO] Llamada fantasma. El botón ya se apagó en piso %s", event.floor)
             return
 
         now = event.timestamp
@@ -108,12 +125,15 @@ class Simulation:
         if is_completely_idle:
             logger.debug("   esta detenido hay que hacerlo partir")
             if elevator.current_floor == event.floor:
+                elevator.transition_to(ElevatorState.DOORS_OPENING)
+
                 logger.debug("   ya estamos en el piso, solo hay que dejar subir a los pasajeros")
                 event_description = f"Ascensor {event.elevator_id} abriendo puerta en piso {event.floor}"
                 next_timestamp = now + timedelta(seconds=SECONDS_TO_OPEN_DOOR)
                 next_event = Event(next_timestamp, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, event.elevator_id, event.floor)
                 self.events_queue.put((next_timestamp, next_event)) 
             else:
+                elevator.transition_to(ElevatorState.MOVING)
                 # El controlador calcula el movimiento y la dirección
                 next_floor = self.controller.decide_next_move(event.elevator_id)
                 
@@ -144,6 +164,7 @@ class Simulation:
         
         if elevator.should_stop_here():
             logger.debug("   debemos recoger pasajeros")
+            elevator.transition_to(ElevatorState.DOORS_OPENING)
             logger.debug("   vamos a abrir las puertas")
             event_description = f"Ascensor {e_id} abriendo puerta en piso {event.floor}"
             next_timestamp = now + timedelta(seconds=SECONDS_TO_OPEN_DOOR)
@@ -168,13 +189,14 @@ class Simulation:
     def processes_elevator_opens_door(self, event: Event):
         logger.debug("   abriendo puerta")
         now = event.timestamp
-        e_id = event.elevator_id
 
-        elevator = self.controller.get_elevator(e_id)
+        elevator = self.controller.get_elevator(event.elevator_id)
+        elevator.transition_to(ElevatorState.DOORS_OPEN)
+
         elevator.service_current_floor()
 
-        event_description = f"Ascensor {e_id} comieza descarga de pasajeros en piso {event.floor}"
-        next_event = Event(now, EventType.ELEVATOR_LET_PEOPLE_GET_DOWN, event_description, 0, e_id, event.floor)
+        event_description = f"Ascensor {event.elevator_id} comieza descarga de pasajeros en piso {event.floor}"
+        next_event = Event(now, EventType.ELEVATOR_LET_PEOPLE_GET_DOWN, event_description, 0, event.elevator_id, event.floor)
         self.events_queue.put((now, next_event))
 
     def processes_elevator_let_people_get_down(self, event: Event):
@@ -207,6 +229,8 @@ class Simulation:
         logger.debug("   ahora deberían subir las personas")
     
     def processes_elevator_person_goes_to_work(self, event: Event):
+        self.passengers[event.passenger_id].transition_to(PassengerState.WORKING)
+
         start_time = self.trip_start_times.pop(event.passenger_id, None)
         if start_time:
             duracion = (event.timestamp - start_time).total_seconds()
@@ -229,6 +253,7 @@ class Simulation:
         
 
     def processes_elevator_person_finishes_work(self, event: Event):
+        self.passengers[event.passenger_id].transition_to(PassengerState.WAITING_ELEVATOR)
         self.trip_start_times[event.passenger_id] = event.timestamp
         destination_floor = self.passengers[event.passenger_id].destination_floor
         source_floor = self.passengers[event.passenger_id].source_floor
@@ -237,7 +262,15 @@ class Simulation:
         best_elevator_id = self.controller.select_nearest_elevator(source_floor)
         event_description = f"Pasajero id:{event.passenger_id}, llama a ascensor {best_elevator_id} desde piso {source_floor}, va al piso {destination_floor}"
         
-        self.waiting_passengers.enqueue_passenger(Elevator.id_to_index(best_elevator_id), source_floor,event.passenger_id)
+        #self.waiting_passengers.enqueue_passenger(Elevator.id_to_index(best_elevator_id), source_floor,event.passenger_id)
+        # --- REEMPLAZA enqueue_passenger POR ESTO ---
+        e_idx = Elevator.id_to_index(best_elevator_id)
+        
+        # 1. Aprieta el botón electrónico
+        self.waiting_passengers.press_button(e_idx, source_floor)
+        
+        # 2. El cuerpo físico se para en el pasillo a esperar
+        self.hallways[(e_idx, source_floor)].append(event.passenger_id)
 
         next_timestamp = event.timestamp + timedelta(seconds=1)
         next_event = Event(next_timestamp, EventType.ELEVATOR_CALL, event_description, event.passenger_id, best_elevator_id, source_floor)
@@ -247,41 +280,45 @@ class Simulation:
     def processes_elevator_let_people_get_up(self, event: Event):
         logger.debug("   vamos a dejar subir a la gente")
         now = event.timestamp
-        elevator = self.controller.get_elevator(event.elevator_id)
+        e_id = event.elevator_id
+        e_idx = Elevator.id_to_index(e_id)
+        elevator = self.controller.get_elevator(e_id)
         
-        max_passengers_going_in = elevator.current_capacity
-        logger.debug("   ascensor %s tiene capacidad de %s", event.elevator_id, max_passengers_going_in)
-        logger.debug("   pasajeros esperando en la cola: %s", self.waiting_passengers.get_queue_length(Elevator.id_to_index(event.elevator_id), event.floor))
+        # 1. Al abrir puertas, el ascensor "apaga" la luz del botón
+        self.waiting_passengers.clear_button(e_idx, event.floor)
         
+        pasillo = self.hallways[(e_idx, event.floor)]
+        capacidad_disponible = elevator.current_capacity
         total_passengers_in = 0
-        for i in range(max_passengers_going_in):
-            logger.debug("    sacando gente de la cola de espera")
-            passenger_id = self.waiting_passengers.dequeue_passenger(Elevator.id_to_index(event.elevator_id), event.floor)
-            if passenger_id is None:
-                break
+        
+        # 2. Subimos a la gente usando el orden del pasillo físico (FIFO)
+        while pasillo and capacidad_disponible > 0:
+            passenger_id = pasillo.pop(0) # El primero de la fila sale del pasillo
             
-            logger.debug("   se sube pasajero id:%s", passenger_id)
             elevator.passenger_goes_in(passenger_id)
             elevator.add_stop(self.passengers[passenger_id].destination_floor)
-            logger.debug("   ascensor tiene %s pax. %s", elevator.passengers_inside, elevator.passengers_inside_set)
-            total_passengers_in += 1
+            self.passengers[passenger_id].transition_to(PassengerState.IN_ELEVATOR) # FSM
             
-            logger.info("EVENTO: %s - Pasajero id:%s sube al ascensor %s", event.timestamp.strftime('%H:%M:%S'), passenger_id, event.elevator_id)
+            total_passengers_in += 1
+            capacidad_disponible -= 1
+            logger.info("EVENTO: %s - Pasajero id:%s sube al ascensor %s", now.strftime('%H:%M:%S'), passenger_id, e_id)
     
-        cola_id = (Elevator.id_to_index(event.elevator_id), event.floor)
-        if self.waiting_passengers.get_queue_length(*cola_id) > 0:
-            logger.debug("    Quedó gente esperando. Volvemos a llamar al ascensor.")
-            pasajero_abandonado = self.waiting_passengers.queues[cola_id][0]
+        # 3. Si quedó gente afuera porque se llenó, el primero de la fila vuelve a apretar el botón
+        if pasillo:
+            logger.debug("    Quedó gente esperando. Volvemos a encender el botón.")
+            self.waiting_passengers.press_button(e_idx, event.floor)
+            
+            pasajero_abandonado = pasillo[0]
             event_description = f"Re-llamada en piso {event.floor} por falta de espacio"
             next_timestamp = now + timedelta(seconds=5) 
-            next_event = Event(next_timestamp, EventType.ELEVATOR_CALL, event_description, pasajero_abandonado, event.elevator_id, event.floor)
+            next_event = Event(next_timestamp, EventType.ELEVATOR_CALL, event_description, pasajero_abandonado, e_id, event.floor)
             self.events_queue.put((next_timestamp, next_event))
-        
-        logger.debug("   total_passengers_in: %s", total_passengers_in)
-        
-        event_description = f"Cerrando puerta ascensor {event.elevator_id}"
+            
+        # 4. Cerramos puertas y actualizamos estado del ascensor
+        elevator.transition_to(ElevatorState.DOORS_CLOSING)
+        event_description = f"Cerrando puerta ascensor {e_id}"
         next_timestamp = now + timedelta(seconds=SECONDS_TO_GET_DOWN*total_passengers_in)
-        next_event = Event(next_timestamp, EventType.ELEVATOR_CLOSES_DOOR, event_description, 0, event.elevator_id, event.floor)
+        next_event = Event(next_timestamp, EventType.ELEVATOR_CLOSES_DOOR, event_description, 0, e_id, event.floor)
         self.events_queue.put((next_timestamp, next_event))
         
     def processes_elevator_closes_door(self, event: Event):
@@ -291,9 +328,15 @@ class Simulation:
 
         logger.debug("   ¿a donde vamos?:%s", elevator.floor_stops)
 
+        if elevator.has_no_pending_floors():
+            elevator.stop()
+            elevator.transition_to(ElevatorState.IDLE)
+            return
+        
         # Reflejo físico de reapertura en el simulador
         if elevator.current_floor in elevator.floor_stops:
             logger.debug("   Llamada tardía: reabriendo puertas en el mismo piso")
+            elevator.transition_to(ElevatorState.DOORS_OPENING)
             event_description = f"Ascensor {event.elevator_id} reabriendo puerta en piso {event.floor}"
             next_event = Event(now, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, event.elevator_id, event.floor)
             self.events_queue.put((now, next_event))
@@ -304,6 +347,7 @@ class Simulation:
         next_floor = self.controller.decide_next_move(event.elevator_id)
 
         if next_floor is None:
+            elevator.transition_to(ElevatorState.IDLE)
             logger.debug("   Ascensor %s goes to IDLE", event.elevator_id)
             return
 
@@ -313,12 +357,15 @@ class Simulation:
         elif next_floor > TOTAL_FLOORS:
             raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al cielo")
             
+        elevator.transition_to(ElevatorState.MOVING)
         event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
         next_timestamp = now + timedelta(seconds=SECONDS_PER_FLOOR+1)
         next_event = Event(next_timestamp, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor)
         self.events_queue.put((next_timestamp, next_event)) 
     
     def processes_person_goes_home(self, event: Event):
+        self.passengers[event.passenger_id].transition_to(PassengerState.AT_HOME)
+
         start_time = self.trip_start_times.pop(event.passenger_id, None)
         if start_time:
             duracion = (event.timestamp - start_time).total_seconds()
