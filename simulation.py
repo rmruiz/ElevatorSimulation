@@ -12,23 +12,24 @@ from elevator import Elevator, Direction, ElevatorState
 from event import Event, EventType
 from waitingqueue import WaitingQueues
 from exceptions import ElevatorOutOfBoundsError, HandlerNotDefinedError
-from controller import ElevatorController  # <-- Importamos el Cerebro
+from controller import ElevatorController
 
-TOTAL_ELEVATORS = 4
-TOTAL_FLOORS = 12
-TOTAL_PASSENGERS = 3
-SECONDS_PER_FLOOR = 2
-SECONDS_TO_OPEN_DOOR = 2
-SECONDS_TO_CLOSE_DOOR = 4
-SECONDS_TO_GET_DOWN = 0.2
-ELEVATOR_MAX_CAPACITY = 15
+class SimulationConstants:
+    TOTAL_ELEVATORS = 4
+    TOTAL_FLOORS = 12
+    TOTAL_PASSENGERS = 3
+    SECONDS_PER_FLOOR = 2
+    SECONDS_TO_OPEN_DOOR = 2
+    SECONDS_TO_CLOSE_DOOR = 4
+    SECONDS_TO_GET_DOWN = 0.2
+    ELEVATOR_MAX_CAPACITY = 15
 
 class Simulation:
     def __init__(self):
         self.current_time: datetime = datetime.now()
         self.passengers: List[Passenger] = []
         self.events_queue: PriorityQueue[Event] = PriorityQueue()
-        self.waiting_passengers: WaitingQueues = WaitingQueues(TOTAL_ELEVATORS, TOTAL_FLOORS)
+        self.waiting_passengers: WaitingQueues = WaitingQueues(SimulationConstants.TOTAL_ELEVATORS, SimulationConstants.TOTAL_FLOORS)
         self.trip_start_times: dict[int, datetime] = {} 
         self.trip_durations: List[float] = []
         
@@ -36,8 +37,8 @@ class Simulation:
         self.controller: ElevatorController = None
 
         self.hallways: dict[tuple[int, int], list[int]] = {}
-        for i in range(TOTAL_ELEVATORS):
-            for j in range(1, TOTAL_FLOORS + 1):
+        for i in range(SimulationConstants.TOTAL_ELEVATORS):
+            for j in range(1, SimulationConstants.TOTAL_FLOORS + 1):
                 self.hallways[(i, j)] = []
 
     def schedule_event(self, delay: float, event_type: EventType, description: str,
@@ -49,7 +50,7 @@ class Simulation:
 
     def setup(self, total_elevators: int, total_floors: int, total_passengers: int):
         # Inicializamos el controlador pasándole los parámetros físicos
-        self.controller = ElevatorController(total_elevators, total_floors, ELEVATOR_MAX_CAPACITY)
+        self.controller = ElevatorController(total_elevators, total_floors, SimulationConstants.ELEVATOR_MAX_CAPACITY)
         
         for passenger_id in range(total_passengers):
             new_passenger = Passenger(passenger_id, total_floors)
@@ -133,7 +134,7 @@ class Simulation:
 
                 logger.debug("   ya estamos en el piso, solo hay que dejar subir a los pasajeros")
                 event_description = f"Ascensor {event.elevator_id} abriendo puerta en piso {event.floor}"
-                self.schedule_event(SECONDS_TO_OPEN_DOOR, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, event.elevator_id, event.floor) 
+                self.schedule_event(SimulationConstants.SECONDS_TO_OPEN_DOOR, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, event.elevator_id, event.floor) 
             else:
                 elevator.transition_to(ElevatorState.MOVING)
                 # El controlador calcula el movimiento y la dirección
@@ -152,7 +153,7 @@ class Simulation:
                     raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al subsuelo")
                     
                 event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
-                self.schedule_event(SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
+                self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
 
     def processes_elevator_in_floor(self, event: Event):
         now = event.timestamp
@@ -167,7 +168,7 @@ class Simulation:
             elevator.transition_to(ElevatorState.DOORS_OPENING)
             logger.debug("   vamos a abrir las puertas")
             event_description = f"Ascensor {e_id} abriendo puerta en piso {event.floor}"
-            self.schedule_event(SECONDS_TO_OPEN_DOOR, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, e_id, event.floor) 
+            self.schedule_event(SimulationConstants.SECONDS_TO_OPEN_DOOR, EventType.ELEVATOR_OPENS_DOOR, event_description, 0, e_id, event.floor) 
         else:
             logger.debug("   nada que hacer en este piso, seguimos")
             logger.debug("   pending stops: %s", elevator.floor_stops)
@@ -180,7 +181,7 @@ class Simulation:
                 raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al -1")
                 
             event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
-            self.schedule_event(SECONDS_PER_FLOOR, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
+            self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
 
     def processes_elevator_opens_door(self, event: Event):
         logger.debug("   abriendo puerta")
@@ -208,13 +209,13 @@ class Simulation:
                 
                 if event.floor == 1:
                     event_description = f"Persona id:{passenger_id} baja del ascensor {e_id} en piso {event.floor} a su casa"
-                    self.schedule_event(SECONDS_TO_GET_DOWN*total_passenger_out, EventType.PERSON_GOES_HOME, event_description, passenger_id, e_id, event.floor)
+                    self.schedule_event(SimulationConstants.SECONDS_TO_GET_DOWN*total_passenger_out, EventType.PERSON_GOES_HOME, event_description, passenger_id, e_id, event.floor)
                 else:
                     event_description = f"Persona id:{passenger_id} baja del ascensor {e_id} en piso {event.floor} para trabajar"
-                    self.schedule_event(SECONDS_TO_GET_DOWN*total_passenger_out, EventType.PERSON_GOES_TO_WORK, event_description, passenger_id, e_id, event.floor)
+                    self.schedule_event(SimulationConstants.SECONDS_TO_GET_DOWN*total_passenger_out, EventType.PERSON_GOES_TO_WORK, event_description, passenger_id, e_id, event.floor)
 
         event_description = f"{total_passenger_out} personas bajaron del Ascensor {e_id} en piso {event.floor}"
-        self.schedule_event(SECONDS_TO_GET_DOWN*total_passenger_out, EventType.ELEVATOR_LET_PEOPLE_GET_UP, event_description, 0, e_id, event.floor)
+        self.schedule_event(SimulationConstants.SECONDS_TO_GET_DOWN*total_passenger_out, EventType.ELEVATOR_LET_PEOPLE_GET_UP, event_description, 0, e_id, event.floor)
         logger.debug("   ahora deberían subir las personas")
     
     def processes_elevator_person_goes_to_work(self, event: Event):
@@ -300,7 +301,7 @@ class Simulation:
         # 4. Cerramos puertas y actualizamos estado del ascensor
         elevator.transition_to(ElevatorState.DOORS_CLOSING)
         event_description = f"Cerrando puerta ascensor {e_id}"
-        self.schedule_event(SECONDS_TO_GET_DOWN*total_passengers_in, EventType.ELEVATOR_CLOSES_DOOR, event_description, 0, e_id, event.floor)
+        self.schedule_event(SimulationConstants.SECONDS_TO_GET_DOWN*total_passengers_in, EventType.ELEVATOR_CLOSES_DOOR, event_description, 0, e_id, event.floor)
         
     def processes_elevator_closes_door(self, event: Event):
         logger.debug("   cerrando puerta")
@@ -334,12 +335,12 @@ class Simulation:
         e_id = event.elevator_id
         if next_floor < 1:
             raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al -1")
-        elif next_floor > TOTAL_FLOORS:
+        elif next_floor > SimulationConstants.TOTAL_FLOORS:
             raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al cielo")
             
         elevator.transition_to(ElevatorState.MOVING)
         event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
-        self.schedule_event(SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
+        self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
     
     def processes_person_goes_home(self, event: Event):
         self.passengers[event.passenger_id].transition_to(PassengerState.AT_HOME)
@@ -380,5 +381,5 @@ class Simulation:
 
 if __name__ == "__main__":
     simulation = Simulation()
-    simulation.setup(TOTAL_ELEVATORS, TOTAL_FLOORS, TOTAL_PASSENGERS)
+    simulation.setup(SimulationConstants.TOTAL_ELEVATORS, SimulationConstants.TOTAL_FLOORS, SimulationConstants.TOTAL_PASSENGERS)
     simulation.run()
