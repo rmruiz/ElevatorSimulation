@@ -1,0 +1,5 @@
+.gitingestignore
+app.py
+config.txt
+specs.txt
+old/*

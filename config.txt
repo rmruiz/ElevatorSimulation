@@ -1,0 +1,19 @@
+brew install readline xz
+brew install pyenv pyenv-virtualenv
+
+pyenv install -l
+pyenv install 3.11.15
+
+pyenv virtualenv 3.11.15 venv_crew
+pyenv activate venv_crew
+
+export PYENV_VIRTUALENV_DISABLE_PROMPT=1
+
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+
+# OLD OLLAMA INSTALATION (NOW USING OLMX)
+#ollama pull qwen3:8b
+#ollama pull qwen3-coder:30b
+#ollama pull gemma3:12b
+#ollama pull qwen3:32b
