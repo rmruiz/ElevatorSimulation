@@ -46,7 +46,7 @@ class ElevatorController:
             key=lambda elevator: self._elevator_score(elevator, target_floor),
             default=None,
         )
-        return best_elevator.id if best_elevator else None
+        return best_elevator.elevator_id if best_elevator else None
 
     def _elevator_score(self, elevator: Elevator, target_floor: int) -> int:
         score = 0

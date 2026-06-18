@@ -13,7 +13,7 @@ class PassengerState(Enum):
 
 class Passenger:
     def __init__(self, passenger_id: int, total_floors: int):
-        self.id: int = passenger_id
+        self.passenger_id: int = passenger_id
         self.source_floor = 1
         self.destination_floor: int = random.randint(2, total_floors)
         self.arrival_time: datetime = None
@@ -49,11 +49,11 @@ class Passenger:
         # 2. Verificamos si el salto es legal
         if new_state not in valid_transitions[self.state]:
             logger.error("ALERTA BUG: Pasajero %s intentó saltar de %s a %s", 
-                         self.id, self.state.name, new_state.name)
-            raise RuntimeError(f"Transición ilegal del pasajero {self.id}: {self.state.name} -> {new_state.name}")
+                         self.passenger_id, self.state.name, new_state.name)
+            raise RuntimeError(f"Transición ilegal del pasajero {self.passenger_id}: {self.state.name} -> {new_state.name}")
 
         # 3. Si es legal, registramos el cambio (opcional, muy útil para debug)
-        logger.debug("Pasajero %s: %s -> %s", self.id, self.state.name, new_state.name)
+        logger.debug("Pasajero %s: %s -> %s", self.passenger_id, self.state.name, new_state.name)
         
         # Efectuamos el cambio
         self.state = new_state

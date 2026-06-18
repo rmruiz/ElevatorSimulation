@@ -18,7 +18,7 @@ class ElevatorState(Enum):
 
 class Elevator:
     def __init__(self, elevator_id: str, total_floors: int, capacity: int):
-        self.id: str = elevator_id
+        self.elevator_id: str = elevator_id
         self.current_floor = random.randint(2, total_floors)
         self.direction: Direction = Direction.IDLE
         self.floor_stops: set = set()
@@ -93,9 +93,9 @@ class Elevator:
 
         if new_state not in valid_transitions[self.state]:
             logger.error("ALERTA BUG FÍSICO: Ascensor %s intentó saltar de %s a %s", 
-                         self.id, self.state.name, new_state.name)
-            raise RuntimeError(f"Transición ilegal del ascensor {self.id}: {self.state.name} -> {new_state.name}")
+                         self.elevator_id, self.state.name, new_state.name)
+            raise RuntimeError(f"Transición ilegal del ascensor {self.elevator_id}: {self.state.name} -> {new_state.name}")
 
-        logger.debug("Ascensor %s: %s -> %s", self.id, self.state.name, new_state.name)
+        logger.debug("Ascensor %s: %s -> %s", self.elevator_id, self.state.name, new_state.name)
         self.state = new_state
 
