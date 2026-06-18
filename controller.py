@@ -99,3 +99,4 @@ class ElevatorController:
             stop < elevator.current_floor for stop in elevator.floor_stops
         ):
             elevator.go_up()
+        return

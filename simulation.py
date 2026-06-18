@@ -12,14 +12,15 @@ from elevator import Elevator, Direction, ElevatorState
 from event import Event, EventType
 from waitingqueue import WaitingQueues
 from exceptions import ElevatorOutOfBoundsError, HandlerNotDefinedError
-from controller import ElevatorController
+from controller import ElevatorController  
 
 class SimulationConstants:
-    TOTAL_ELEVATORS = 4
-    TOTAL_FLOORS = 12
-    TOTAL_PASSENGERS = 3
+    TOTAL_ELEVATORS = 8
+    TOTAL_FLOORS = 22
+    TOTAL_PASSENGERS = 500
     SECONDS_PER_FLOOR = 2
     SECONDS_TO_OPEN_DOOR = 2
+    SECONDS_FOR_ACELERATION = 1
     SECONDS_TO_CLOSE_DOOR = 4
     SECONDS_TO_GET_DOWN = 0.2
     ELEVATOR_MAX_CAPACITY = 15
@@ -153,7 +154,7 @@ class Simulation:
                     raise ElevatorOutOfBoundsError("Se nos fue el Ascensor al subsuelo")
                     
                 event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
-                self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
+                self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+SimulationConstants.SECONDS_FOR_ACELERATION, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
 
     def processes_elevator_in_floor(self, event: Event):
         now = event.timestamp
@@ -340,7 +341,7 @@ class Simulation:
             
         elevator.transition_to(ElevatorState.MOVING)
         event_description = f"Ascensor {e_id} cambiando a piso {next_floor}"
-        self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+1, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
+        self.schedule_event(SimulationConstants.SECONDS_PER_FLOOR+SimulationConstants.SECONDS_FOR_ACELERATION, EventType.ELEVATOR_IN_FLOOR, event_description, 0, e_id, next_floor) 
     
     def processes_person_goes_home(self, event: Event):
         self.passengers[event.passenger_id].transition_to(PassengerState.AT_HOME)
