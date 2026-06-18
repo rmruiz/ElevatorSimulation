@@ -360,7 +360,7 @@ class Simulation:
             self.process_event(event)
         logger.info("FIN SIMULACION")
 
-        # --- REPORTE DE MÉTRICAS USANDO LOGGER.INFO Y EVALUACIÓN PEREZOSA ---
+        # --- REPORTE DE MÉTRICAS ---
         print("\n" + "="*40)
         print("REPORTE DE RENDIMIENTO DE ASCENSORES")
         print("="*40)
@@ -382,5 +382,8 @@ class Simulation:
 
 if __name__ == "__main__":
     simulation = Simulation()
-    simulation.setup(SimulationConstants.TOTAL_ELEVATORS, SimulationConstants.TOTAL_FLOORS, SimulationConstants.TOTAL_PASSENGERS)
+    simulation.setup(
+        SimulationConstants.TOTAL_ELEVATORS,
+        SimulationConstants.TOTAL_FLOORS,
+        SimulationConstants.TOTAL_PASSENGERS)
     simulation.run()
