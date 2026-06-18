@@ -134,7 +134,3 @@ El simulador avanza con eventos en cola prioritaria:
 - Implementar diferentes políticas de despacho (cercano, round-robin, prioridad de carga)
 - Añadir más tipos de pasajeros y horarios de llegada variables
 - Registrar métricas más detalladas por ascensor y por piso
-
-## 🔎 Nota final
-
-Este proyecto es una base potente para experimentar con sistemas de movilidad vertical. Si quieres, puedo ayudarte además a convertirlo en un dashboard interactivo, incluir gráficos de tiempos de espera o desarrollar una versión con UI web.
